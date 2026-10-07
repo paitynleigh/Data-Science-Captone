@@ -1,0 +1,44 @@
+---
+title: "Outline"
+author: "Paityn Richardson"
+date: October 6 2026
+format: pdf
+toc: true 
+bibliography: references.bib
+---
+
+## Introduction
+
+This section introduces the project by answering three questions: why this topic, why now, and why me. I will draw on Harrison et al. [@harrison2025] and Seymour & Shelton [@seymour2023] to establish that single-family rental and private equity ownership is a documented, growing phenomenon that disproportionately affects working-class communities of color. Additionally, I plan to frame the current scale of the U.S. housing and homelessness crisis using concrete statistics to establish urgency, then connect this pattern to my own stake in the question as a person of color examining how these dynamics play out in my local communities. This section will close out by introducing the papers main argument being that the homelessness crisis is one defined by housing rather than certain pervcieved social metrics(will be discussed in further sections).
+
+## Background
+
+In this section, I plan to define some of the key terms and concepts that this project draws from. To begin, I will pull from Aalbers's The Financialization of Housing [@aalbers2016] to define the term "financialization" and explain how this concept applies to the historical growth of the housing crisis from 2008 onward. I will then define key terms that relate specifically to the research question, such as private equity, rent stabilization, and homelessness, drawing on data sources such as HUD's [@hud2024] definitions. Finally, this section will narrow from the historical lens of housing financialization to the more specific, more current trend of rental housing financialization, and how this particular shift has been rising more and more in recent years.
+
+## Research Question & Hypothesis
+
+
+In this section, I plan to define the central research question and competing hypotheses that this project tests. Building on Colburn and Aldern's Homelessness Is a Housing Problem, I will frame two competing explanations for variation in homelessness rates: an individual-factors hypothesis, which attributes homelessness primarily to poverty, unemployment, and substance abuse or mental illness, and a structural-factors hypothesis, which attributes it primarily to housing-market conditions such as rent burden, vacancy rates, and institutional ownership concentration. I will rely on Colburn and Aldern's existing national findings, which show that factors such as substance use and mental illness fail to explain regional variation in homelessness, to establish the individual-factors hypothesis as the explanation this project tests against. I will then narrow to my specific research question: whether structural housing-market variables, including private equity and institutional ownership patterns, explain homelessness variation across Los Angeles more granularly than the individual-factors hypothesis would predict, using local data to test this theory at a scale the existing national literature has not examined. This framing allows the project to build directly on established research while contributing new, locally grounded evidence to the broader debate.
+
+## Methods & Data
+
+In this section, I will describe the variables, data sources, and modeling approach used to test my competing hypotheses at the local scale. The scope of the analysis is the City of Los Angeles, using its 15 Council Districts as the unit of observation, with multiple years of time-series data from LAHSA forming a panel dataset that allows the model to capture change over time as well as variation across districts. My dependent variable is the homelessness rate per capita by council district, while my structural independent variables, including rent burden, rental vacancy rate, and renter-occupied housing share, are drawn from the American Community Survey and Zillow Research data as proxies for housing-market pressure and institutional ownership concentration. I plan to include poverty and unemployment rates from the American Community Survey and Bureau of Labor Statistics as methods to control for the opposing hypothis and the determining factor. This section will also describe how these variables are joined to Council District boundary files from the LA City GeoHub to construct a spatial weights matrix, allowing a spatial regression that tests, at a local and more granular scale than Colburn and Aldern's [@colburn2022] national-level study, whether structural housing-market factors explain homelessness variation within the City of Los Angeles.
+
+## Regression Analysis & Results
+
+This section will present the output of the spatial regression model, reporting coefficient estimates, significance levels, and model fit statistics to assess whether structural housing-market variables explain homelessness variation across LA City Council Districts beyond what the individual-factors controls predict. Results will be displayed through a combination of regression output tables and summary visualizations to make the comparative strength of each variable clear. 
+
+## Spatial Dashboard
+
+This section builds on the regression results by translating the analysis into an interactive spatial dashboard, allowing the audience to see how homelessness, rent burden, and institutional ownership concentration actually play out across Los Angeles's Council Districts rather than as abstract coefficients. While the regression section establishes whether structural housing-market factors explain homelessness variation, this dashboard is designed to show where, giving the audience a geographic, visual understanding of how unevenly the crisis is distributed across the city. I intend for this tool to make the project's findings more accessible to a non-technical audience, such as policymakers or community members, by allowing them to explore specific districts and layer variables together rather than relying solely on statistical output. In this way, the dashboard serves not just as a visualization of results but as a communication tool. 
+
+## Public Opinion vs Policy Alignment
+
+This section examines public opinion surrounding homelessness and housing policy, using survey data such as the World Values Survey, General Social Survey, and PPIC polling to connect the project's findings to the broader policy conversation. Addressing public opinion data first as a legitimate perspective, acknowledging that widespread belief in individual-factors explanations represents a real and valid critique that my hypothesis must contend with, rather than dismissing it outright. However, if the regression results support the structural-factors hypothesis, this section will argue that the gap between public belief and data-driven reality is itself significant, revealing a disconnect that helps explain why policy has lagged behind what the evidence suggests would be effective. This section closes by drawing on that disconnect to argue for a shift in policy platforms toward structural solutions, positioning the project's findings as a tool for closing the gap between public perception and housing policy.
+
+## Ethics & Limitations
+
+This section addresses the ethical considerations that arise when working with homelessness data. The most significant concern is that individuals experiencing homelessness are a uniquely vulnerable population who have no voice in how their data is collected, categorized, or used, despite being the subjects most directly affected by this project's findings. A related but smaller concern is the accuracy of the underlying data itself, since HUD and LAHSA both acknowledge that Point-in-Time Counts are imprecise, self-reported estimates of a population that is inherently difficult to count. The most pressing ethical risk, however, is that findings that identify structural, housing-market causes of homelessness could be misread or selectively used to reinforce stigma against affected communities rather than to support the policy shift the project argues for. Therefore, it is important to consider how to best commuincate the results in order to serve the most benefit to the affected community. 
+
+## References
+
