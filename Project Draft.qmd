@@ -1,0 +1,460 @@
+---
+title: "Housing Markets & Homelessness"
+subtitle: "An Analysis of Housing Access Trends"
+author: "Paityn Richardson"
+format: pdf
+editor: visual
+bibliography: references.bib
+---
+
+## Introduction
+
+Housing costs and homelessness in Los Angeles County have both risen, and the two trends are widely understood to be linked [insert current LA County homeless count and rent statistics, with citations]. At the same time, rental housing across the United States has become increasingly subject to investor and private equity ownership, a shift documented in studies of single-family rental acquisition [@harrison2025] and of private equity landlords' effects on working-class communities of color [@seymour2023]. Together, these developments raise the question of whether the structure of the housing market, and not only the circumstances of individual residents, helps explain where homelessness is concentrated.
+
+Public discussion of homelessness often emphasizes individual explanations such as poverty, unemployment, substance use, and mental illness. A competing view holds that homelessness is primarily a housing problem, produced by high rents, tight vacancy, and the ownership structure of rental housing. This distinction matters for policy, because the two views point toward different solutions. The question is also of personal relevance to the author, a person of color examining how these dynamics play out in local communities.
+
+This project addresses two research questions. First, which neighborhood-level housing and economic conditions are associated with higher levels of unsheltered homelessness in Los Angeles County? Second, is large-scale corporate ownership of rental housing growing, what does it look like, and can it be connected to homelessness? The central argument is that homelessness is better understood as a product of housing conditions than of perceived individual shortcomings, and that testing the role of corporate ownership is currently limited by the lack of accessible ownership data.
+
+## Background
+
+Aalbers [@aalbers2016] conceptualizes the financialization of housing as the growing influence of financial markets, actors, and motives in housing provision. In his account, mortgage lending practices and, later, the financialization of rental housing transformed housing from a social good into a speculative asset class, a process that accelerated after the 2008 financial crisis. This framework positions housing costs and displacement as outcomes of legislative, economic, and community-values choices and not as natural market results.
+
+Several terms are central to this project. Following HUD's definitions [@hud2024], unsheltered homelessness refers to people sleeping in places not meant for habitation, such as streets, vehicles, and encampments, as distinguished from sheltered homelessness in emergency shelter or transitional housing. Private equity refers to investment firms that pool investor capital to acquire assets, which in this context includes rental housing. Rent stabilization refers to local limits on annual rent increases for covered units. HUD's Annual Homeless Assessment Report and Housing Inventory Count [@hud2024] provide national context for whether the crisis reflects scarcity alone or also a misallocation of existing housing resources [insert specific Housing Inventory Count figures].
+
+Two competing explanations structure the analysis, following Colburn and Aldern [@colburn2022]. The individual-factors explanation attributes homelessness mainly to poverty, unemployment, and substance use or mental illness. The structural-factors explanation attributes it to housing-market conditions such as rents, rent burden, vacancy, and ownership. Colburn and Aldern's national findings indicate that factors such as substance use and mental illness do not explain regional variation in homelessness, which makes the individual-factors account the explanation against which structural variables are tested here. Public opinion research, such as the World Values Survey [@wvs], helps explain why individualist explanations remain widely held [keep or cut depending on use elsewhere]. The individual-factors hypothesis predicts higher unsheltered homelessness where poverty and unemployment are higher and incomes lower. The structural hypothesis predicts higher unsheltered homelessness where rents and rent burden are higher and rental vacancy is lower.
+
+Research on rental housing financialization has focused on investor behavior in specific markets, including investor purchases of single-family rentals in Memphis [@harrison2025] and private equity ownership patterns in working-class communities of color [@seymour2023]. Work of this kind depends on ownership records. Where registration data are public, as in New York City, buildings can be linked into landlord portfolios and consolidation measured directly [@justfix2020]. Where they are not, the question cannot be tested, which limits the evidence on corporate and investor landlords and motivates the second analysis in this project.
+
+## Methods and Data
+
+The analysis combines tract-level homeless counts from the Los Angeles Homeless Services Authority (LAHSA) for 2023 through 2026 with American Community Survey (ACS) 5-year tract estimates for Los Angeles County, retrieved with the tidycensus package. Because ACS estimates lag the count years, the 2023 count is matched to ACS 2022 and the 2024 count to ACS 2023, while both the 2025 and 2026 counts are matched to ACS 2024. The last two years therefore share identical Census predictors, so the model captures differences between tracts more than change over time. Glendale, Long Beach, and Pasadena conduct separate counts and are excluded, and tracts with fewer than 100 residents are dropped. Below is a snapshot of just a few columns in the dataset. 
+
+```{r}
+#| echo: false
+#| include: false
+#| eval: true
+
+library(tidycensus)
+library(tidyverse)
+library(readr)
+library(janitor)
+library(dplyr)
+library(stringr)
+library(sf)
+library(lmtest)
+library(sandwich)
+
+data_2023 <- read_csv("hc_2023.csv")|>
+  rename(Tract_Split = tract_split)
+data_2024 <- read_csv("hc_2024.csv")|>
+  rename(Tract_Split = tract_split)
+data_2025 <- read_csv("hc_2025.csv")
+data_2026 <- read_csv("hc_2026.csv")
+
+names(data_2026)
+
+yearly <- list(
+  "2023" = data_2023,
+  "2024" = data_2024,
+  "2025" = data_2025,
+  "2026" = data_2026
+)
+
+yearly <- map(yearly, ~ mutate(.x, 
+  Tract_Split = as.character(Tract_Split), 
+  LACity = as.character(LACity), 
+  SPA = as.character(SPA), 
+  sd = as.character(sd),
+  cd = as.character(cd), 
+  ca_ssd = as.character(ca_ssd),
+  ca_sad = as.character(ca_sad),
+  us_cd = as.character(us_cd)
+  ))
+
+lahsa_data <- bind_rows(yearly)
+
+lahsa_data <- lahsa_data |>
+  mutate(
+    tract6 = str_extract(Tract_Split, "^\\d+"),
+    tract6 = str_pad(tract6, width = 6, side = "left", pad = "0"),
+    GEOID  = paste0("06037", tract6)
+  )
+
+lahsa_tract <- lahsa_data |>
+  group_by(Year, GEOID) |>
+  summarise(
+    n_pieces  = n(),
+    n_spa     = n_distinct(SPA),       
+    SPA       = first(SPA),
+    sd        = first(sd),
+    city_name = first(City),
+    across(starts_with("tot"), ~ sum(.x, na.rm = TRUE)),
+    .groups = "drop"
+  )
+
+acs_vars <- c(
+  total_pop = "B01003_001", med_gross_rent = "B25064_001", med_hh_income = "B19013_001",
+  renter_hh_total = "B25070_001", rent_30_35 = "B25070_007", rent_35_40 = "B25070_008",
+  rent_40_50 = "B25070_009", rent_50plus = "B25070_010",
+  vacant_for_rent = "B25004_002", occupied_total = "B25003_001", renter_occ = "B25003_003",
+  pov_universe = "B17001_001", pov_below = "B17001_002",
+  labor_force = "B23025_003", unemployed = "B23025_005",
+  rent_total = "B25032_013", rent_sf_det = "B25032_014", rent_sf_att = "B25032_015",
+  rent_5_9 = "B25032_018", rent_10_19 = "B25032_019", rent_20_49 = "B25032_020",
+  rent_50units = "B25032_021", rent_vehicle = "B25032_023"
+)
+
+pull_acs <- function(yr) {
+  get_acs(geography = "tract", variables = acs_vars, state = "CA", county = "Los Angeles",
+          year = yr, survey = "acs5", output = "wide", geometry = FALSE) |>
+    transmute(
+      GEOID, acs_year = yr,
+      total_pop           = total_popE,
+      med_gross_rent      = med_gross_rentE,
+      med_hh_income       = med_hh_incomeE,
+      pct_burden_moderate = (rent_30_35E + rent_35_40E + rent_40_50E) / renter_hh_totalE,
+      pct_severe_burden   = rent_50plusE / renter_hh_totalE,
+      rental_vacancy      = vacant_for_rentE / (vacant_for_rentE + renter_occE),
+      pct_renter          = renter_occE / occupied_totalE,
+      poverty_rate        = pov_belowE / pov_universeE,
+      unemp_rate          = unemployedE / labor_forceE,
+      pct_sf_renter       = (rent_sf_detE + rent_sf_attE) / rent_totalE,
+      pct_5plus_renter    = (rent_5_9E + rent_10_19E + rent_20_49E + rent_50unitsE) / rent_totalE,
+      pct_vehicle_renter  = rent_vehicleE / rent_totalE
+    )
+}
+
+acs_panel <- map_dfr(2022:2024, pull_acs)
+
+year_map <- tibble(Year = 2023:2026, acs_year = c(2022, 2023, 2024, 2024))
+
+panel <- lahsa_tract |>
+  mutate(Year = as.integer(Year)) |>
+  left_join(year_map, by = "Year") |>
+  inner_join(acs_panel, by = c("GEOID", "acs_year")) |>
+  filter(total_pop >= 100) |>
+  mutate(
+    unsheltered = totStreetSingAdult + totStreetFamMem + totSafeParkSingAdult + totSafeParkFamMem,
+    Year_f = factor(Year)
+  )
+
+mult <- 1.7
+
+panel <- panel |>
+  mutate(
+    dwellings = totCars + totVans + totCampers + totTents + totEncamp,
+    unsheltered_est = round(
+      totStreetSingAdult + totStreetFamMem +
+      totSafeParkSingAdult + totSafeParkFamMem +
+      mult * dwellings
+    )
+)
+```
+
+```{r}
+#| label: tbl-data-snapshot
+#| tbl-cap: "First rows of the analysis dataset (selected columns). Each row is one census tract in one count year."
+#| echo: false
+
+panel |>
+  arrange(GEOID, Year) |>
+  select(GEOID, Year, total_pop, unsheltered_est,
+         poverty_rate, med_gross_rent, rental_vacancy) |>
+  head(8) |>
+  mutate(Year = as.character(Year),
+         across(c(poverty_rate, rental_vacancy),
+                ~ scales::percent(.x, accuracy = 0.1))) |>
+  knitr::kable(
+    col.names = c("Tract", "Year", "Population", "Est. unsheltered",
+                  "Poverty", "Median rent ($)", "Rental vacancy"),
+    format.args = list(big.mark = ","))
+```
+
+The outcome is the estimated number of unsheltered people per tract. It combines people counted on the street and in safe parking with counts of tents, cars, vans, campers, and encampments, which are converted to people using a multiplier of 1.7 (per LAHD suggestion). Predictors fall into two groups. Individual-factor measures are poverty rate, unemployment rate, and median household income. Housing-market measures are median gross rent, severe rent burden (the share of renter households paying 50 percent or more of income on rent), rental vacancy rate, renter share, and the share of rentals that are single-family homes or located in buildings with five or more units. The last two serve as rough stand-ins for investor ownership, since Census data cannot show who owns a building.
+
+@fig-outcome-dist shows the distribution of the outcome. Across `r nrow(panel)` tract-years, the average estimate is `r round(mean(panel$unsheltered_est), 1)` people, but the variance is `r round(var(panel$unsheltered_est), 0)`, and `r scales::percent(mean(panel$unsheltered_est == 0), accuracy = 1)` of tract-years have an estimate of zero. Most tracts therefore have few or no unsheltered people while a small number have very many. This pattern, known as overdispersion, is the reason a negative binomial model is used and not a Poisson model.
+
+
+```{r}
+#| label: fig-outcome-dist
+#| fig-cap: "Distribution of estimated unsheltered people per tract-year (log scale)."
+#| fig-alt: "Histogram of estimated unsheltered people per tract on a log scale, with most tract-years at low counts and a long tail of high counts."
+#| echo: false
+#| fig-width: 8
+#| fig-height: 4.5
+
+ggplot(panel, aes(unsheltered_est + 1)) +
+  geom_histogram(bins = 40, fill = "grey35", color = "white") +
+  scale_x_log10(labels = scales::comma) +
+  labs(x = "Estimated unsheltered people per tract (+1, log scale)",
+       y = "Number of tract-years") +
+  theme_minimal(base_size = 14)
+```
+
+## Analysis 1: Neighborhood Conditions and Unsheltered Homelessness
+
+Associations between Census variables and unsheltered homelessness are estimated with a negative binomial regression, which suits counts of people that vary far more across tracts than a Poisson model allows. For tract $i$ in year $t$, the estimated count $Y_{it}$ is modeled as
+
+$$
+Y_{it} \sim \text{NegBin}(\mu_{it}, \theta), \qquad
+\log \mu_{it} = \log(\text{pop}_{it}) + \beta_0 + \sum_k \beta_k z_{k,it} + \gamma_t ,
+$$
+
+where the population offset converts counts to rates, $z_{k,it}$ are standardized predictors, and $\gamma_t$ are year effects that absorb countywide changes between count years. Standard errors are clustered by tract because each tract appears in several years. Standardization means each coefficient reflects the change in the homelessness rate associated with a one standard deviation increase in a predictor, holding the others constant. Coefficients are reported as incidence rate ratios (IRRs), which are multipliers on the homelessness rate: a value of 1 means no association, and a value of 1.25 means a rate 25 percent higher.
+
+```{r}
+#| echo: false
+#| include: false
+#| eval: true
+
+vars <- c("poverty_rate", "unemp_rate", "med_hh_income", "med_gross_rent",
+          "pct_severe_burden", "rental_vacancy", "pct_renter",
+          "pct_sf_renter", "pct_5plus_renter")
+
+model_data <- panel |>
+  drop_na(all_of(vars)) |>
+  mutate(across(all_of(vars), ~ as.numeric(scale(.x)), .names = "z_{.col}"))
+
+m_ind <- MASS::glm.nb(
+  unsheltered_est ~ z_poverty_rate + z_unemp_rate + z_med_hh_income + Year_f + offset(log(total_pop)),
+  data = model_data)
+
+m_str <- MASS::glm.nb(
+  unsheltered_est ~ z_med_gross_rent + z_pct_severe_burden + z_rental_vacancy + z_pct_renter +
+    z_pct_sf_renter + z_pct_5plus_renter + Year_f + offset(log(total_pop)),
+  data = model_data)
+
+m_all <- MASS::glm.nb(
+  unsheltered_est ~ z_poverty_rate + z_unemp_rate + z_med_hh_income + z_med_gross_rent +
+    z_pct_severe_burden + z_rental_vacancy + z_pct_renter + z_pct_sf_renter +
+    z_pct_5plus_renter + Year_f + offset(log(total_pop)),
+  data = model_data)
+
+aic_tab <- AIC(m_ind, m_str, m_all)
+
+# Tract-clustered standard errors for the combined model
+ct <- lmtest::coeftest(m_all, vcov. = sandwich::vcovCL(m_all, cluster = model_data$GEOID))
+
+term_labels <- c(
+  poverty_rate      = "Poverty rate",
+  unemp_rate        = "Unemployment rate",
+  med_hh_income     = "Median household income",
+  med_gross_rent    = "Median gross rent",
+  pct_severe_burden = "Severe rent burden",
+  rental_vacancy    = "Rental vacancy rate",
+  pct_renter        = "Renter share",
+  pct_sf_renter     = "Single-family share of rentals",
+  pct_5plus_renter  = "5+ unit share of rentals"
+)
+
+irr <- broom::tidy(ct, conf.int = TRUE) |>
+  filter(str_detect(term, "^z_")) |>
+  mutate(term = str_remove(term, "^z_"),
+         across(c(estimate, conf.low, conf.high), exp),
+         label = unname(term_labels[term]))
+
+# Helper for inline text: "IRR = 1.24, 95% CI 1.07-1.44"
+fmt_irr <- function(v) {
+  r <- irr[irr$term == v, ]
+  sprintf("IRR = %.2f, 95%% CI %.2f to %.2f", r$estimate, r$conf.low, r$conf.high)
+}
+```
+
+Three models are compared: individual factors only, housing-market factors only, and both combined. @tbl-aic reports the comparison. The combined model fits best by AIC (`r format(round(aic_tab["m_all", "AIC"], 1), big.mark = ",")`, compared with `r format(round(aic_tab["m_str", "AIC"], 1), big.mark = ",")` for housing only and `r format(round(aic_tab["m_ind", "AIC"], 1), big.mark = ",")` for individual only), indicating that both groups of variables contribute.
+
+```{r}
+#| label: tbl-aic
+#| tbl-cap: "Model comparison by AIC. Lower values indicate a better fit."
+#| echo: false
+
+aic_tab |>
+  tibble::rownames_to_column("Model") |>
+  mutate(Model = recode(Model,
+                        m_ind = "Individual factors",
+                        m_str = "Housing-market factors",
+                        m_all = "Combined")) |>
+  knitr::kable(col.names = c("Model", "Parameters", "AIC"),
+               digits = 1, format.args = list(big.mark = ","))
+```
+
+@tbl-irr and @fig-coef-plot report the combined model's results, with 95 percent confidence intervals based on tract-clustered standard errors. In the figure, the dashed line at 1 marks no association. Points to the right indicate a higher rate of unsheltered homelessness per standard deviation increase in the predictor, and points to the left a lower rate. Intervals that cross the dashed line cannot be distinguished from no association. Poverty rate (`r fmt_irr("poverty_rate")`) and rental vacancy (`r fmt_irr("rental_vacancy")`) show the clearest positive associations with unsheltered homelessness. A one standard deviation increase in poverty rate corresponds to a rate about `r round((irr$estimate[irr$term == "poverty_rate"] - 1) * 100)` percent higher, holding the other variables constant. Renter share is also positive but is not clearly distinguishable from no association. Unemployment, severe rent burden, median rent, median income, and the single-family and 5+ unit rental shares show no clear association [verify this summary against @tbl-irr after rendering]. The positive vacancy result runs counter to the structural hypothesis's prediction that tighter markets produce more homelessness, and it is treated as a finding requiring further investigation.
+
+```{r}
+#| label: tbl-irr
+#| tbl-cap: "Incidence rate ratios for the combined model, per one standard deviation increase. Standard errors are clustered by tract."
+#| echo: false
+
+irr |>
+  arrange(desc(estimate)) |>
+  transmute(Predictor = label,
+            IRR = sprintf("%.2f", estimate),
+            `95% CI` = sprintf("%.2f to %.2f", conf.low, conf.high),
+            `p-value` = scales::pvalue(p.value)) |>
+  knitr::kable(align = c("l", "r", "r", "r"))
+```
+
+```{r}
+#| label: fig-coef-plot
+#| fig-cap: "Association between neighborhood characteristics and unsheltered homelessness in the combined model."
+#| fig-alt: "Coefficient plot of incidence rate ratios for nine predictors with confidence intervals and a dashed reference line at one."
+#| echo: false
+#| fig-width: 8
+#| fig-height: 5
+
+ggplot(irr, aes(estimate, reorder(label, estimate))) +
+  geom_vline(xintercept = 1, linetype = "dashed") +
+  geom_pointrange(aes(xmin = conf.low, xmax = conf.high)) +
+  labs(x = "Rate ratio per 1 SD increase (1 = no association)", y = NULL) +
+  theme_minimal(base_size = 13)
+```
+### Spatial Analysis
+
+A bivariate Moran's I examines where the vacancy pattern appears spatially. It asks whether tracts with high rental vacancy tend to be adjacent to tracts with high homelessness, using the 2025 count. Neighbors are defined as tracts that share a border or corner, with each tract's neighbors weighted equally. Rental vacancy and the homelessness rate (unsheltered people per 1,000 residents, log-transformed) are standardized. Significance is assessed by permutation. The global statistic compares the observed value with 999 random reshuffles of homelessness across tracts, and the local version tests each tract against 499 reshuffles at the 1 percent level. 
+
+```{r}
+#| echo: false
+#| include: false
+#| eval: true
+
+library(tidyverse); library(sf); library(tigris); library(spdep)
+options(tigris_use_cache = TRUE)
+
+yr <- 2025   # which LAHSA year to map (2025 uses ACS 2024)
+
+tract_df <- panel |>
+  filter(Year == yr) |>
+  transmute(GEOID,
+            homeless_rate = unsheltered_est / total_pop * 1000,  # people per 1,000 residents
+            rental_vacancy) |>
+  drop_na()
+
+stopifnot(!anyDuplicated(tract_df$GEOID))   # must be one row per tract
+
+shapes <- tracts(state = "CA", county = "Los Angeles", year = 2024, cb = TRUE) |>
+  select(GEOID) |>
+  st_transform(3310)                        # California Albers: a flat map projection
+
+map_df <- inner_join(shapes, tract_df, by = "GEOID")
+
+nb <- poly2nb(map_df, queen = TRUE)        # neighbors = tracts that touch
+map_df <- map_df[card(nb) > 0, ]           # drop island tracts with no neighbors
+nb <- poly2nb(map_df, queen = TRUE)
+lw <- nb2listw(nb, style = "W")            # each tract's neighbors get equal weight
+
+map_df <- map_df |>
+  mutate(z_vac = as.numeric(scale(rental_vacancy)),
+         z_hom = as.numeric(scale(log1p(homeless_rate))))
+
+n <- nrow(map_df); zv <- map_df$z_vac; zh <- map_df$z_hom
+lag_hom <- lag.listw(lw, zh)               # average homelessness of each tract's neighbors
+
+I_obs <- sum(zv * lag_hom) / sum(zv^2)     # bivariate Moran's I
+
+set.seed(42)
+I_sim <- replicate(999, sum(zv * lag.listw(lw, sample(zh))) / sum(zv^2))
+p_global <- (sum(abs(I_sim) >= abs(I_obs)) + 1) / 1000
+
+local_I <- zv * lag_hom
+nsim <- 499
+local_p <- vapply(seq_len(n), function(i) {
+  k <- length(nb[[i]])
+  sims <- replicate(nsim, {
+    j <- sample.int(n - 1, k); j <- j + (j >= i)      # k random other tracts
+    zv[i] * mean(zh[j])
+  })
+  (sum(abs(sims) >= abs(local_I[i])) + 1) / (nsim + 1)
+}, numeric(1))
+
+alpha <- 0.01
+lvl <- c("High vacancy, high homelessness nearby", "Low vacancy, low homelessness nearby",
+         "High vacancy, low homelessness nearby",  "Low vacancy, high homelessness nearby",
+         "Not significant")
+map_df <- map_df |>
+  mutate(lag_hom = lag_hom, local_p = local_p,
+         cluster = factor(case_when(
+           local_p >= alpha                 ~ lvl[5],
+           z_vac > 0 & lag_hom > 0          ~ lvl[1],
+           z_vac < 0 & lag_hom < 0          ~ lvl[2],
+           z_vac > 0 & lag_hom < 0          ~ lvl[3],
+           TRUE                             ~ lvl[4]), levels = lvl))
+
+county <- ggplot(map_df) +
+  geom_sf(aes(fill = cluster), color = NA) +
+  scale_fill_manual(values = c("#b2182b", "#2166ac", "#ef8a62", "#67a9cf", "grey90"),
+                    name = NULL, drop = FALSE) +
+  guides(fill = guide_legend(ncol = 2)) +
+  theme_void(base_size = 14) + theme(legend.position = "bottom") +
+  labs(title = "LA County")
+
+# Counts for the text
+cl    <- table(map_df$cluster)
+n_sig <- sum(map_df$cluster != lvl[5])
+cn    <- function(i) as.integer(cl[lvl[i]])
+```
+
+@fig-moran-map maps the local results. Of `r n` tracts, `r n_sig` (`r scales::percent(n_sig / n, accuracy = 1)`) form a significant cluster. Of these, `r cn(1)` combine high vacancy with high nearby homelessness (red) and `r cn(2)` combine low vacancy with low nearby homelessness (dark blue), both consistent with the regression result. The other `r cn(3) + cn(4)` show the opposite relationship (orange and light blue). The remaining tracts show no significant pattern (gray). Because a separate test is run for every tract and no correction for multiple testing is applied, a strict 1 percent threshold is used, and the map is meant to flag neighborhoods for follow-up and not as a second test of the hypothesis. All results describe associations between neighborhoods and do not establish that any factor causes homelessness.
+
+```{r}
+#| label: fig-moran-map
+#| fig-cap: "Local bivariate Moran's I clusters of rental vacancy and neighboring unsheltered homelessness, Los Angeles County tracts, 2025 count."
+#| fig-subcap:
+#|   - "Los Angeles County"
+#|   - "Central Los Angeles (enlarged)"
+#| fig-alt: "Two maps of Los Angeles County census tracts colored by cluster type, with most tracts gray and a few red and blue clusters; the right map zooms in on central Los Angeles."
+#| layout-ncol: 2
+#| echo: false
+
+county + labs(title = NULL)
+knitr::include_graphics("la_zoom.png")
+```
+
+## Analysis 2: Portfolio Consolidation Accessibility
+
+### Motivation and Research Question
+
+Whether a small number of owners control large shares of a city's rental housing is difficult for the public to determine. In most cities the records needed to see it are scattered, not public, or do not exist, so the issue rarely enters policy debates, and tenants have little information with which to organize or learn about who owns their housing. New York City is a benchmark, since its public registration data allow researchers to link buildings into owner portfolios. Los Angeles only recently began tracking corporate ownership. This analysis asks: how accessible is the information needed to measure rental portfolio consolidation in the 25 largest U.S. cities, and how well could each city's public data answer that question?
+
+### Methods and Data
+
+For this section I did a manual search of the 25 largest U.S. cities by population for rental registries, rental licenses, landlord registration requirements, and any public data they produce. For each city, the applicable statute or program, the responsible agency, the presence of an owner or contact identifier in public data, the coverage of the rental stock, and a link to the key source were recorded, along with a confidence rating and a flag for entries needing verification.
+
+Each city received an accessibility score:
+
+- **2:** a public, bulk-accessible dataset in which each property carries an owner or contact identifier that could be linked across buildings.
+- **1:** the city or county collects owner data, but it is not public in bulk. This includes address-only lookups, records available only through public records requests, and cases where an owner field could not be confirmed.
+- **0:** no registry, a registry that is only proposed, or a narrow program limited to violators, vacant buildings, or short-term rentals.
+
+In the current version, 4 cities score 2, 13 score 1, and 8 score 0. Because 16 entries I want to assess with more confidence, these counts are preliminary. The scoring relies on publicly available information from official sources, so a city scoring 0 may have records that were not found. Cities where the existence of a registry could not be determined (currently Las Vegas, with El Paso pending confirmation) will be recoded as unknown and not 0.
+
+```{r}
+#| label: registry-table
+#| eval: false
+
+city_rental_registry_access <- read_csv("city_rental_registry_access.csv")
+
+```
+
+## Further Work / Considerations
+
+Completing this analysis involves four steps:
+
+1. **Expanding the score.** A single 0 to 2 score groups very different situations. It will be kept as the headline measure and supplemented with component columns for public bulk access, presence of an owner field, type of identifier (owner, manager, agent, or licensee), presence of a parcel or building ID, and coverage scope.
+2. **Writing reader notes.** Each city will receive a plain-language note for dashboard users describing who is covered and what is missing, kept separate from internal verification notes.
+3. **Verifying and cleaning the dataset.** Flagged entries will be resolved, beginning with Los Angeles. Weak sources will be replaced with statutes and official pages, undetermined cities marked as unknown, and access and last-verified dates added.
+4. **Building an interactive dashboard.** Users could hover over a city to see its score, its statute (linked), the responsible agency, the reader notes, and where to find the data if it is accessible.
+
+Two limits apply. Laws in this area are changing quickly, so entries require dates and periodic updating. The dashboard should also describe public records at the level of owner entities and portfolios, without enabling lookups of individual people.
+
+## Ethical Challenges and Considerations
+
+The most significant ethical concern is that people experiencing homelessness are a uniquely vulnerable population with no say in how their data are collected, categorized, or used, despite being the people most affected by the findings. This project addresses the concern by presenting results as neighborhood-level associations and not as causes or explanations for individuals, and by treating the findings as a basis for policy that supports the people counted.
+
+A related concern is data accuracy. HUD and LAHSA both acknowledge that Point-in-Time counts are imprecise estimates of a population that is difficult to count, and the estimate used here adds an assumption by converting tents, vehicles, and encampments to people with a multiplier. Both limits are stated openly within each sections analysis. A further risk is that findings identifying housing-market causes could be misread or used selectively to reinforce stigma. Language is therefore kept descriptive of places and not of people.
+
+For the ownership work, only public records are used. The analysis focuses on large owners and overall portfolio patterns and not on private individuals, and the planned dashboard is designed to avoid enabling lookups of individuals.
+
+## Conclusion
+
+
+
+## References

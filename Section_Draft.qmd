@@ -1,0 +1,365 @@
+---
+title: "Section Draft"
+author: Paityn richardson
+format: pdf
+editor: visual
+---
+
+
+## LAHSA Clean
+```{r}
+library(tidycensus)
+library(tidyverse)
+library(readr)
+library(janitor)
+library(dplyr)
+library(stringr)
+library(sf)
+library(lmtest)
+library(sandwich)
+
+data_2023 <- read_csv("hc_2023.csv")|>
+  rename(Tract_Split = tract_split)
+data_2024 <- read_csv("hc_2024.csv")|>
+  rename(Tract_Split = tract_split)
+data_2025 <- read_csv("hc_2025.csv")
+data_2026 <- read_csv("hc_2026.csv")
+
+names(data_2026)
+
+yearly <- list(
+  "2023" = data_2023,
+  "2024" = data_2024,
+  "2025" = data_2025,
+  "2026" = data_2026
+)
+
+yearly <- map(yearly, ~ mutate(.x, 
+  Tract_Split = as.character(Tract_Split), 
+  LACity = as.character(LACity), 
+  SPA = as.character(SPA), 
+  sd = as.character(sd),
+  cd = as.character(cd), 
+  ca_ssd = as.character(ca_ssd),
+  ca_sad = as.character(ca_sad),
+  us_cd = as.character(us_cd)
+  ))
+
+lahsa_data <- bind_rows(yearly)
+
+lahsa_data <- lahsa_data |>
+  mutate(
+    tract6 = str_extract(Tract_Split, "^\\d+"),
+    tract6 = str_pad(tract6, width = 6, side = "left", pad = "0"),
+    GEOID  = paste0("06037", tract6)
+  )
+
+lahsa_tract <- lahsa_data |>
+  group_by(Year, GEOID) |>
+  summarise(
+    n_pieces  = n(),
+    n_spa     = n_distinct(SPA),       
+    SPA       = first(SPA),
+    sd        = first(sd),
+    city_name = first(City),
+    across(starts_with("tot"), ~ sum(.x, na.rm = TRUE)),
+    .groups = "drop"
+  )
+
+```
+
+## Census Pull and Clean
+```{r}
+
+acs_vars <- c(
+  total_pop = "B01003_001", med_gross_rent = "B25064_001", med_hh_income = "B19013_001",
+  renter_hh_total = "B25070_001", rent_30_35 = "B25070_007", rent_35_40 = "B25070_008",
+  rent_40_50 = "B25070_009", rent_50plus = "B25070_010",
+  vacant_for_rent = "B25004_002", occupied_total = "B25003_001", renter_occ = "B25003_003",
+  pov_universe = "B17001_001", pov_below = "B17001_002",
+  labor_force = "B23025_003", unemployed = "B23025_005",
+  rent_total = "B25032_013", rent_sf_det = "B25032_014", rent_sf_att = "B25032_015",
+  rent_5_9 = "B25032_018", rent_10_19 = "B25032_019", rent_20_49 = "B25032_020",
+  rent_50units = "B25032_021", rent_vehicle = "B25032_023"
+)
+
+pull_acs <- function(yr) {
+  get_acs(geography = "tract", variables = acs_vars, state = "CA", county = "Los Angeles",
+          year = yr, survey = "acs5", output = "wide", geometry = FALSE) |>
+    transmute(
+      GEOID, acs_year = yr,
+      total_pop           = total_popE,
+      med_gross_rent      = med_gross_rentE,
+      med_hh_income       = med_hh_incomeE,
+      pct_burden_moderate = (rent_30_35E + rent_35_40E + rent_40_50E) / renter_hh_totalE,
+      pct_severe_burden   = rent_50plusE / renter_hh_totalE,
+      rental_vacancy      = vacant_for_rentE / (vacant_for_rentE + renter_occE),
+      pct_renter          = renter_occE / occupied_totalE,
+      poverty_rate        = pov_belowE / pov_universeE,
+      unemp_rate          = unemployedE / labor_forceE,
+      pct_sf_renter       = (rent_sf_detE + rent_sf_attE) / rent_totalE,
+      pct_5plus_renter    = (rent_5_9E + rent_10_19E + rent_20_49E + rent_50unitsE) / rent_totalE,
+      pct_vehicle_renter  = rent_vehicleE / rent_totalE
+    )
+}
+
+acs_panel <- map_dfr(2022:2024, pull_acs)
+
+year_map <- tibble(Year = 2023:2026, acs_year = c(2022, 2023, 2024, 2024))
+
+panel <- lahsa_tract |>
+  mutate(Year = as.integer(Year)) |>
+  left_join(year_map, by = "Year") |>
+  inner_join(acs_panel, by = c("GEOID", "acs_year")) |>
+  filter(total_pop >= 100) |>
+  mutate(
+    unsheltered = totStreetSingAdult + totStreetFamMem + totSafeParkSingAdult + totSafeParkFamMem,
+    Year_f = factor(Year)
+  )
+
+panel |> count(Year) 
+
+```
+
+```{r}
+
+mult <- 1.7
+
+panel <- panel |>
+  mutate(
+    dwellings = totCars + totVans + totCampers + totTents + totEncamp,
+    unsheltered_est = round(
+      totStreetSingAdult + totStreetFamMem +
+      totSafeParkSingAdult + totSafeParkFamMem +
+      mult * dwellings
+    )
+  )
+vars <- c("poverty_rate", "unemp_rate", "med_hh_income", "med_gross_rent",
+          "pct_severe_burden", "rental_vacancy", "pct_renter",
+          "pct_sf_renter", "pct_5plus_renter")
+
+model_data <- panel |>
+  drop_na(all_of(vars)) |>
+  mutate(across(all_of(vars), ~ as.numeric(scale(.x)), .names = "z_{.col}"))
+
+m_ind <- MASS::glm.nb(
+  unsheltered_est ~ z_poverty_rate + z_unemp_rate + z_med_hh_income + Year_f + offset(log(total_pop)),
+  data = model_data)
+
+m_str <- MASS::glm.nb(
+  unsheltered_est ~ z_med_gross_rent + z_pct_severe_burden + z_rental_vacancy + z_pct_renter +
+    z_pct_sf_renter + z_pct_5plus_renter + Year_f + offset(log(total_pop)),
+  data = model_data)
+
+m_all <- MASS::glm.nb(
+  unsheltered_est ~ z_poverty_rate + z_unemp_rate + z_med_hh_income + z_med_gross_rent +
+    z_pct_severe_burden + z_rental_vacancy + z_pct_renter + z_pct_sf_renter +
+    z_pct_5plus_renter + Year_f + offset(log(total_pop)),
+  data = model_data)
+
+AIC(m_ind, m_str, m_all)
+
+# Coefficient plot with tract-clustered standard errors
+ct <- lmtest::coeftest(m_all, vcov. = sandwich::vcovCL(m_all, cluster = model_data$GEOID))
+
+broom::tidy(ct, conf.int = TRUE) |>
+  filter(str_detect(term, "^z_")) |>
+  mutate(term = str_remove(term, "^z_"),
+         across(c(estimate, conf.low, conf.high), exp)) |>
+  ggplot(aes(estimate, reorder(term, estimate))) +
+  geom_vline(xintercept = 1, linetype = "dashed") +
+  geom_pointrange(aes(xmin = conf.low, xmax = conf.high)) +
+  labs(title = "Association with unsheltered homelessness ",
+       x = "Homelessness Rate increase per 1 SD increase", y = NULL)
+```
+
+
+## Moran's I mapping
+
+```{r}
+library(tidyverse); library(sf); library(tigris); library(spdep)
+options(tigris_use_cache = TRUE)
+
+yr <- 2025   # which LAHSA year to map (2025 uses ACS 2024)
+
+tract_df <- panel |>
+  filter(Year == yr) |>
+  transmute(GEOID,
+            homeless_rate = unsheltered_est / total_pop * 1000,  # people per 1,000 residents
+            rental_vacancy) |>
+  drop_na()
+
+stopifnot(!anyDuplicated(tract_df$GEOID))   # must be one row per tract
+
+shapes <- tracts(state = "CA", county = "Los Angeles", year = 2024, cb = TRUE) |>
+  select(GEOID) |>
+  st_transform(3310)                        # California Albers: a flat map projection
+
+map_df <- inner_join(shapes, tract_df, by = "GEOID")
+
+nb <- poly2nb(map_df, queen = TRUE)        # neighbors = tracts that touch
+map_df <- map_df[card(nb) > 0, ]           # drop island tracts with no neighbors
+nb <- poly2nb(map_df, queen = TRUE)
+lw <- nb2listw(nb, style = "W")            # each tract's neighbors get equal weight
+
+map_df <- map_df |>
+  mutate(z_vac = as.numeric(scale(rental_vacancy)),
+         z_hom = as.numeric(scale(log1p(homeless_rate))))
+
+n <- nrow(map_df); zv <- map_df$z_vac; zh <- map_df$z_hom
+lag_hom <- lag.listw(lw, zh)               # average homelessness of each tract's neighbors
+
+I_obs <- sum(zv * lag_hom) / sum(zv^2)     # bivariate Moran's I
+
+set.seed(42)
+I_sim <- replicate(999, sum(zv * lag.listw(lw, sample(zh))) / sum(zv^2))
+p_global <- (sum(abs(I_sim) >= abs(I_obs)) + 1) / 1000
+I_obs; p_global
+
+
+
+local_I <- zv * lag_hom
+nsim <- 499
+local_p <- vapply(seq_len(n), function(i) {
+  k <- length(nb[[i]])
+  sims <- replicate(nsim, {
+    j <- sample.int(n - 1, k); j <- j + (j >= i)      # k random other tracts
+    zv[i] * mean(zh[j])
+  })
+  (sum(abs(sims) >= abs(local_I[i])) + 1) / (nsim + 1)
+}, numeric(1))
+
+alpha <- 0.01
+lvl <- c("High vacancy, high homelessness nearby", "Low vacancy, low homelessness nearby",
+         "High vacancy, low homelessness nearby",  "Low vacancy, high homelessness nearby",
+         "Not significant")
+map_df <- map_df |>
+  mutate(lag_hom = lag_hom, local_p = local_p,
+         cluster = factor(case_when(
+           local_p >= alpha                 ~ lvl[5],
+           z_vac > 0 & lag_hom > 0          ~ lvl[1],
+           z_vac < 0 & lag_hom < 0          ~ lvl[2],
+           z_vac > 0 & lag_hom < 0          ~ lvl[3],
+           TRUE                             ~ lvl[4]), levels = lvl))
+
+county <- ggplot(map_df) +
+  geom_sf(aes(fill = cluster), color = NA) +
+  scale_fill_manual(values = c("#b2182b", "#2166ac", "#ef8a62", "#67a9cf", "grey90"),
+                    name = NULL, drop = FALSE) +
+  guides(fill = guide_legend(ncol = 2)) +
+  theme_void(base_size = 14) + theme(legend.position = "bottom") +
+  labs(title = "LA County")
+
+
+```
+
+## Join & Analysis
+```{r}
+census_tab <- census_clean |> st_drop_geometry()
+
+
+predictors <- c("med_gross_rent", "med_hh_income", "poverty_rate",
+                "unemp_rate", "rental_vacancy", "pct_renter")
+
+lahsa_totals <- lahsa_tract|>
+  mutate(
+    unsheltered_people = totStreetSingAdult + totStreetFamMem +
+                         totSafeParkSingAdult + totSafeParkFamMem,
+    sheltered_people = totSheltPeople,
+
+    total_unhoused = unsheltered_people + sheltered_people,
+
+    total_structures = totCars + totVans + totCampers + totTents + totEncamp,
+
+    total = total_unhoused + total_structures
+)
+
+tot_data <- lahsa_totals |>
+  left_join(census_tab, by = "GEOID") |>
+  filter(!is.na(unemp_rate), !is.na(total_pop), total_pop >= 500) |>
+  mutate(
+    Year = as.integer(Year),
+    rate_people = total_unhoused / total_pop * 1000,   
+    rate_all    = total / total_pop * 1000,
+    unemp_pct   = unemp_rate * 100
+)
+
+
+```
+
+
+
+
+
+## New York Analysis
+
+```{r}
+mdr_data <- read_csv("Multiple_Dwelling_Registrations_20261103.csv")|>
+  clean_names()
+
+
+mdr_current <- mdr_latest |>
+  filter(end_date >= ymd("2026-09-01"))
+
+
+
+contact_data <- read_csv("Registration_Contacts_20261103.csv")|>
+  clean_names()
+
+owner_types <- c("CorporateOwner", "HeadOfficer", "Officer",
+                 "JointOwner", "IndividualOwner")
+
+owners <- contact_data |>
+  filter(type %in% owner_types) |>
+  mutate(
+    corporation_name = na_if(str_squish(corporation_name), ""),
+    person_name = str_squish(paste(coalesce(first_name, ""),
+                                   coalesce(middle_initial, ""),
+                                   coalesce(last_name, ""))),
+    person_name = na_if(person_name, ""),
+    identifier  = str_to_upper(coalesce(corporation_name, person_name))
+  ) |>
+  filter(!is.na(identifier)) |>
+  distinct(registration_id, identifier)
+
+buildings <- owners |>
+  inner_join(
+    mdr_current |> select(registration_id, building_id, zip),
+    by = "registration_id",
+    relationship = "many-to-many"
+  )
+
+identifier_counts <- buildings |>
+  group_by(identifier) |>
+  summarise(n_buildings = n_distinct(building_id), .groups = "drop") |>
+  arrange(desc(n_buildings))
+
+library(igraph)
+
+edges <- buildings |>
+  distinct(building_id, identifier) |>
+  inner_join(distinct(buildings, building_id, identifier),
+             by = "building_id", relationship = "many-to-many",
+             suffix = c("_a", "_b")) |>
+  filter(identifier_a < identifier_b) |>
+  distinct(identifier_a, identifier_b)
+
+g <- graph_from_data_frame(
+  edges, directed = FALSE,
+  vertices = tibble(name = unique(buildings$identifier))
+)
+
+comp <- components(g)
+
+portfolio_lookup <- tibble(
+  identifier   = names(comp$membership),
+  portfolio_id = comp$membership
+)
+
+building_portfolios <- buildings |>
+  left_join(portfolio_lookup, by = "identifier") |>
+  group_by(portfolio_id) |>
+  summarise(n_buildings = n_distinct(building_id), .groups = "drop") |>
+  arrange(desc(n_buildings))
+
+```
