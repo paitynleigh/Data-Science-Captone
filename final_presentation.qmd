@@ -1,0 +1,242 @@
+---
+title: "Housing Markets & Homelessness"
+subtitle: "An Analysis of Housing Access Trends"
+author: "Paityn Richardson"
+institute: "Pomona College"
+format:
+  revealjs:
+    theme: [sky, custom.scss]
+    slide-number: true
+    transition: fade
+    width: 1280
+    height: 720
+    embed-resources: true
+bibliography: references.bib
+editor: visual
+---
+
+```{r}
+#| include: false
+library(tidyverse)
+scores <- read_csv("city_rental_registry_access_v4.csv", show_col_types = FALSE)
+```
+
+
+## Background
+
+- **Financialization** (Aalbers [@aalbers2016]): housing shifted from a social good to a speculative asset class
+  - Costs and displacement are **choices** (legislative, economic, community values), not natural market results
+- **Private equity** landlords' effects on working-class communities of color [@seymour2023]
+
+::: takeaway
+**The question:** does the **structure of the housing market**, and not only the circumstances of individual residents, help explain where homelessness is concentrated?
+:::
+
+::: notes
+About 1 minute. Aalbers: financialization is the growing influence of financial markets, actors, and motives in housing provision; mortgage lending and later rental financialization accelerated after 2008. The point is that costs and displacement are outcomes of choices, so they can change. Seymour: private equity ownership and its effects on working-class communities of color. Then the question: public discussion often points to individual explanations (poverty, unemployment, substance use, mental illness), while the structural view points to rents, rent burden, vacancy, and ownership. Colburn and Aldern [@colburn2022] find that substance use and mental illness do not explain regional variation in homelessness. The two views point toward different policy solutions. That leads into the research questions.
+:::
+
+## Research questions
+
+1. Which **neighborhood-level housing and economic conditions** are associated with higher unsheltered homelessness in Los Angeles County?
+2. Is **large-scale corporate ownership** of rental housing growing, what does it look like, and can it be connected to homelessness?
+
+::: takeaway
+**Argument:** homelessness is better understood as a product of housing conditions than of perceived individual shortcomings, and testing corporate ownership is limited by the lack of accessible ownership data.
+:::
+
+::: notes
+About 40 seconds. Question 1 becomes Analysis 1. Question 2 turns into Analysis 2 because the data to answer it were not accessible. The personal angle: I am a person of color examining how these dynamics play out in local communities.
+:::
+
+## Analysis 1: Data
+
+:::: {.columns}
+::: {.column width="56%"}
+- **LAHSA** tract-level homeless counts, 2023 to 2026
+- **ACS** 5-year tract estimates via tidycensus
+  - 2023 to ACS 2022, 2024 to ACS 2023, 2025 and 2026 to ACS 2024
+- Dropped: Glendale, Long Beach, Pasadena (separate counts) and tracts under 100 residents
+- **Outcome:** estimated unsheltered people per tract: street and safe parking counts plus tents, cars, vans, campers, and encampments converted with a **1.7 multiplier**
+:::
+::: {.column width="44%"}
+![](slides_figs/outcome_dist.png){fig-alt="Histogram of estimated unsheltered people per tract on a log scale, most tracts low with a long tail."}
+:::
+::::
+
+::: notes
+About 1 minute. Keep this brief since Analysis 1 was presented before. Point at the histogram: most tracts have few or no unsheltered people while a small number have very many. That overdispersion is why a negative binomial is used. The 1.7 multiplier is per LAHD suggestion. The last two years share identical Census predictors, so the model captures differences between tracts more than change over time.
+:::
+
+## Analysis 1: Negative binomial regression
+
+:::: {.columns}
+::: {.column width="55%"}
+- Counts vary far more across tracts than a Poisson allows (**overdispersion**)
+- Population offset turns counts into **rates**; year effects; tract-clustered errors
+- Predictors standardized, results as **incidence rate ratios**: 1 means no association, 1.25 means a rate 25 percent higher per 1 SD
+- Housing-market measures include single-family and 5+ unit rental shares as rough stand-ins for investor ownership
+:::
+::: {.column width="45%"}
+| Model | AIC |
+|---|---:|
+| Individual factors | 67,925.8 |
+| Housing-market factors | 67,840.7 |
+| **Combined** | **67,601.6** |
+
+Lower AIC is a better fit: **both groups contribute.**
+:::
+::::
+
+::: notes
+About 1 minute. Three models: individual only, housing only, both. The combined model fits best, so both groups of variables contribute. Census data cannot show who owns a building, which is why the last two predictors are only rough stand-ins.
+:::
+
+## Analysis 1: What is associated with unsheltered homelessness?
+
+:::: {.columns}
+::: {.column width="58%"}
+![](slides_figs/coef_plot.png){fig-alt="Coefficient plot of incidence rate ratios for nine predictors with confidence intervals and a dashed line at one."}
+:::
+::: {.column width="42%"}
+- Dashed line = no association; intervals crossing it cannot be told apart from none
+- **Poverty rate** and **rental vacancy**: clearest positive associations
+- Renter share: positive, but not clearly different from none
+- Unemployment, rent burden, rent, income, single-family and 5+ unit shares: no clear association
+- Vacancy runs **counter to the structural prediction**, so it is a finding to investigate
+:::
+::::
+
+::: notes
+About 1.5 minutes. Explain the plot: each dot is the rate ratio per one standard deviation, the line is the 95 percent confidence interval based on tract-clustered standard errors. Right of the dashed line means a higher rate. If asked for numbers, use the IRR table in the draft (tbl-irr). All results are associations between neighborhoods and do not establish that any factor causes homelessness.
+:::
+
+## Analysis 1: Where does the vacancy pattern show up?
+
+:::: {.columns}
+::: {.column width="30%"}
+- **Bivariate Moran's I** (2025 count): are high-vacancy tracts next to high-homelessness tracts?
+- Most tracts: **no significant pattern**
+- A few clusters follow the regression result, a few reverse it
+- Used to **flag neighborhoods for follow-up**, not as a second test
+:::
+::: {.column width="35%"}
+![County](slides_figs/moran_county.png){fig-alt="Map of Los Angeles County tracts colored by cluster type, mostly gray."}
+:::
+::: {.column width="35%"}
+![Central LA, enlarged](slides_figs/la_zoom.png){fig-alt="Enlarged map of central Los Angeles clusters."}
+:::
+::::
+
+::: notes
+About 1 minute. Red means high vacancy with high homelessness nearby; dark blue means low with low; orange and light blue show the opposite relationship; gray is not significant. A separate test is run for every tract with no correction for multiple testing, so a strict 1 percent threshold is used and the map is for follow-up only.
+:::
+
+## How the project changed: starting with NYC
+
+- I started with JustFix's **Who Owns What** tool for New York City
+- It works because NYC registration data are **public**: buildings are linked into landlord portfolios
+- The plan: **conduct a similar process for Los Angeles**
+
+::: takeaway
+[Open Who Owns What](https://whoownswhat.justfix.org/en/address/BROOKLYN/2750/HOMECREST%20AVENUE){target="_blank"}
+:::
+
+
+## ...and then the data ran out
+
+- LA collects rent registration every year, but I found **no public file or owner search**
+- Searched the **25 largest U.S. cities, plus Memphis**: registries, licenses, landlord registration, public data
+- Many differing levels of data collected, accessibility, and transperanct -> Dashboard
+
+::: notes
+About 1.5 minutes. The negative result is the finding. LAHD collects the data, but the public cannot get it in bulk; a Public Records Act request is the route. Memphis was one of the original case studies for single-family rental investors, and Tennessee state law blocked its attempt at a registry. In the council file, a committee directed LAHD in February 2026 to track corporate ownership.
+:::
+
+## Analysis 2: The accessibility scorecard
+
+:::: {.columns}
+::: {.column width="52%"}
+- **5** owners named, tied to buildings, free to download
+- **4** names in the data, but owner portfolios can't be built
+- **3** property info is public, owners aren't
+- **2** registry exists, public can't get the data
+- **1** narrow program only (violators, voluntary)
+- **0** no registry found, or state law blocks one
+:::
+::: {.column width="48%"}
+```{r}
+#| echo: false
+#| fig-width: 6
+#| fig-height: 4.6
+#| fig-alt: "Bar chart of how many of 26 cities earn each score from 0 to 5."
+score_cols <- c("0" = "#440154", "1" = "#414487", "2" = "#2a788e",
+                "3" = "#22a884", "4" = "#7ad151", "5" = "#fde725")
+scores |>
+  count(score) |>
+  mutate(score = factor(score, levels = 0:5)) |>
+  ggplot(aes(score, n, fill = score)) +
+  geom_col(color = "grey20", show.legend = FALSE) +
+  geom_text(aes(label = n), vjust = -0.4, size = 7) +
+  scale_fill_manual(values = score_cols) +
+  scale_y_continuous(expand = expansion(mult = c(0, .12))) +
+  labs(x = "Access score", y = "Number of cities") +
+  theme_minimal(base_size = 20) +
+  theme(plot.background = element_rect(fill = "white", color = NA),
+        panel.grid.major.x = element_blank())
+```
+:::
+::::
+
+::: takeaway
+Scores rely on public sources (Dec 2026), so a city scoring 0 may have records that were not found.
+:::
+
+::: notes
+About 1 minute. Each city got a score from 0 to 5 based on whether a registry exists, whether the public can see or download it, and whether owners are named in a way that can be tied to buildings. Only New York, Phoenix, and DC reach 5. Philadelphia and Seattle name a business or manager but cannot reliably show owner portfolios. The scoring relies on publicly available information from official sources.
+:::
+
+## Try the dashboard
+
+::: takeaway
+**Let's give it a try!**
+
+[Open the dashboard](https://paitynleigh.shinyapps.io/rental-registry-dashboard/){target="_blank"}
+:::
+
+::: notes
+About 2 minutes of live demo, then 1 to 2 minutes of class interaction. Demo a high score first (New York or Phoenix), then a low one (Memphis or Chicago) so the class sees the contrast. Steps: click a city or pick one from the menu, read the score on the sticky note, then the relevant policy, links, and the city's story. Invite two or three students to guess their hometown's score before clicking. Open the dashboard once before presenting so it is awake and loaded.
+:::
+
+<!--
+## {background-iframe="https://YOUR-APP-NAME.shinyapps.io/YOUR-DASHBOARD/" background-interactive="true"}
+-->
+
+## Conclusion
+
+- **The dashboard:** shows residents, organizers, and researchers how open their city's rental ownership data are, and where to find it
+- **Our answer:** poverty and rental vacancy are the clearest neighborhood-level links to unsheltered homelessness, but corporate ownership can't yet be tested in Los Angeles because the data aren't accessible
+
+::: takeaway
+**Ethics:** people experiencing homelessness have no say in how this data is used, so it's our job to make the information as accessible as possible and relay it to organizations who can commit efforts to change.
+:::
+
+::: notes
+About 1 minute. Dashboard purpose: a city-by-city view of how accessible ownership information is, with the policy, links, and a short story for each city. Research questions: the combined model fits best, so both individual and housing-market explanations remain open; the ownership question is limited by access, which the scorecard shows is common across big cities. Next steps: verify and expand the scorecard, and use NYC-style ownership data to test whether portfolio concentration is associated with homelessness, which LA's new tracking effort could eventually answer. Ethics detail if asked: results are neighborhood-level associations, not causes for individuals; Point-in-Time counts are imprecise estimates and the 1.7 multiplier adds an assumption; language stays descriptive of places, not people; only public records are used, focused on large owners and portfolio patterns, and the dashboard is built to avoid lookups of individuals.
+:::
+
+## Thank you! Questions?
+
+**Paityn Richardson**
+
+Housing Markets & Homelessness
+
+::: notes
+Questions to be ready for: why negative binomial instead of Poisson; why vacancy is positive; how the 1.7 multiplier was chosen and whether results change without it; why a 0 does not prove a city has no registry; how portfolio linking works in NYC.
+:::
+
+## References {.smaller}
+
+::: {#refs}
+:::
+

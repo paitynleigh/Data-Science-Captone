@@ -362,4 +362,5 @@ building_portfolios <- buildings |>
   summarise(n_buildings = n_distinct(building_id), .groups = "drop") |>
   arrange(desc(n_buildings))
 
+
 ```

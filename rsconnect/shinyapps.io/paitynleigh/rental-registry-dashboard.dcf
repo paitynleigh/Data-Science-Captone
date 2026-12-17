@@ -1,0 +1,14 @@
+name: rental-registry-dashboard
+title:
+username: paitynleigh
+account: paitynleigh
+server: shinyapps.io
+hostUrl: https://api.shinyapps.io/v1
+appId: 18649432
+appGuid:
+bundleId: 12957789
+url: https://paitynleigh.shinyapps.io/rental-registry-dashboard/
+version: 1
+asMultiple: FALSE
+asStatic: FALSE
+ignoredFiles: .RData|Annotated_bib.pdf|Annotated_bib.qmd|apa-annotated-bibliography.csl|city_photos.csv|city_rental_registry_access.csv|dashboard_screenshot.png|final_presentation.html|final_presentation.qmd|hc_2023.csv|hc_2024.csv|hc_2025.csv|hc_2026.csv|Housing_Markets_Homelessness.qmd|la_zoom.png|Multiple_Dwelling_Registrations_20261103.csv|Outline.pdf|Outline.qmd|Project_Draft_files/figure-pdf/fig-coef-plot-1.pdf|Project_Draft_files/figure-pdf/fig-outcome-dist-1.pdf|Project_Draft.pdf|Project-Draft.pdf|references.bib|Registration_Contacts_20261103.csv|Rplot.png|Rplot01.png|Section_Draft_files/figure-pdf/unnamed-chunk-3-1.pdf|Section_Draft.qmd|slides_figs/coef_plot.png|slides_figs/la_zoom.png|slides_figs/moran_county.png|slides_figs/outcome_dist.png|topic.pdf|topic.qmd
